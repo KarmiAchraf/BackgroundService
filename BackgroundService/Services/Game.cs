@@ -12,7 +12,8 @@ namespace BackgroundService.Services
     {
         public int Score { get; set; } = 0;
         // TODO: Ajouter une propriété pour le multiplier
-    }
+        public int ScoreMultiplie { get; set; } = 1;
+	}
 
     public class Game : Microsoft.Extensions.Hosting.BackgroundService
     {
@@ -45,15 +46,24 @@ namespace BackgroundService.Services
         {
             UserData userData = _data[userId];
             // TODO: Ajouter la valeur du muliplier au lieu d'ajouter 1
-            userData.Score += 1;
+            userData.Score += userData.ScoreMultiplie;
         }
 
         // TODO: Ajouter une méthode pour acheter un multiplier. Le coût est le prix de base * le multiplier actuel
         // Les prix sont donc de 10, 20, 40, 80, 160 (Si le prix de base est 10)
         // Réduire le score du coût du multiplier
         // Doubler le multiplier du joueur
-
-        public async Task EndRound(CancellationToken stoppingToken)
+        public void BuyMultiplier(string userId)
+		{
+			UserData userData = _data[userId];
+			int cost = MULTIPLIER_BASE_PRICE * userData.ScoreMultiplie;
+			if (userData.Score >= cost)
+			{
+				userData.Score -= cost;
+				userData.ScoreMultiplie *= 2;
+			}
+		}
+		public async Task EndRound(CancellationToken stoppingToken)
         {
             List<string> winners = new List<string>();
             int biggestValue = 0;
@@ -77,7 +87,8 @@ namespace BackgroundService.Services
             {
                 // TODO: On remet le multiplier à 1!
                 _data[key].Score = 0;
-            }
+				_data[key].ScoreMultiplie = 1;
+			}
 
             // Aucune participation!
             if (biggestValue == 0)
@@ -96,9 +107,19 @@ namespace BackgroundService.Services
                 BackgroundServiceContext backgroundServiceContext =
                     scope.ServiceProvider.GetRequiredService<BackgroundServiceContext>();
 
-                // TODO: Mettre à jour et sauvegarder le nbWinds des joueurs
+				// TODO: Mettre à jour et sauvegarder le nbWinds des joueurs
+				// Option 1 List<Player> players = await backgroundServiceContext.Player.Where(p => winners.Contains(p.UserId)).ToListAsync();
+				foreach (var winner in winners)
+				{
+                    // Option 2
+					Player player = await backgroundServiceContext.Player.Where(p => p.UserId == winner).SingleAsync();
 
-                List<IdentityUser> users = await backgroundServiceContext.Users.Where(u => winners.Contains(u.Id)).ToListAsync();
+                    // Option 1
+					player.NbWins += 1;
+					// Option 2 : player.NbWins++;
+				}
+
+				List<IdentityUser> users = await backgroundServiceContext.Users.Where(u => winners.Contains(u.Id)).ToListAsync();
 
                 RoundResult roundResult = new RoundResult()
                 {
@@ -106,7 +127,7 @@ namespace BackgroundService.Services
                     NbClicks = biggestValue
                 };
                 await _gameHub.Clients.All.SendAsync("EndRound", roundResult, stoppingToken);
-            }
+			}
         }
 
 

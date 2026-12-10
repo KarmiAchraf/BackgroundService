@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { HubConnection, HubConnectionBuilder, LogLevel } from "@microsoft/signalr"
 
 import { Button, BorderedContainer, LoginView } from "ui-exercices-5w5"
@@ -9,14 +9,14 @@ const serverUrl = "http://localhost:5080/"
 const loginUrl = serverUrl + "api/Account"
 const hubUrl = serverUrl + "game"
 
-interface RoundResult{
-  winners:string[],
-  nbClicks:number
+interface RoundResult {
+  winners: string[],
+  nbClicks: number
 }
 
-interface GameInfo{
-  multiplierCost:number,
-  nbWins:number;
+interface GameInfo {
+  multiplierCost: number,
+  nbWins: number;
 }
 
 export default function Home() {
@@ -26,41 +26,52 @@ export default function Home() {
   const [nbClicks, setNbClicks] = useState(0);
 
   // TODO: Ajouter une variable nbWins
-  // TODO: Ajouter 3 variables: Le multiplier, le multiplierCost, mais également le multiplierIntialCost pour remettre à jour multiplierCost après chaque fin de round (ou sinon on peut passer l'information dans l'appel qui vient du Hub!)
-
-
+  const [nbWins, setNbWins] = useState(0);
+  // TODO: Ajouter 3 variables: Le multiplier, le multiplierCost, mais également le multiplierIntialCost pour remettre à jour 
+  // multiplierCost après chaque fin de round (ou sinon on peut passer l'information dans l'appel qui vient du Hub!)
+  const [multiplier, setMultiplier] = useState(1);
+  const [multiplierCost, setMultiplierCost] = useState(0);
+  const [multiplierInitialCost, setMultiplierInitialCost] = useState(0);
+  const multiplierInitialCostRef = useRef(multiplierInitialCost);
   function connectToHub() {
     const newHubConnection = new HubConnectionBuilder()
-                              .withUrl(hubUrl, { accessTokenFactory: () => sessionStorage.getItem("token")! })
-                              .withAutomaticReconnect()
-                              .configureLogging(LogLevel.Information)
-                              .build();
+      .withUrl(hubUrl, { accessTokenFactory: () => sessionStorage.getItem("token")! })
+      .withAutomaticReconnect()
+      .configureLogging(LogLevel.Information)
+      .build();
 
-    if(!newHubConnection)
-    {
+    if (!newHubConnection) {
       console.log("Impossible de créer un HubConnection???");
       return;
     }
 
-    newHubConnection.on('GameInfo', (data:GameInfo) => {
+    newHubConnection.on('GameInfo', (data: GameInfo) => {
       console.log("Réception de GameInfo: multiplierCost=" + data.multiplierCost + ", nbWins=" + data.nbWins);
       setIsConnected(true);
       // TODO: Mettre à jour les variables pour le coût du multiplier et le nbWins
+      setMultiplierCost(data.multiplierCost);
+      setNbWins(data.nbWins);
     });
 
-    newHubConnection.on('EndRound', (data:RoundResult) => {
+    newHubConnection.on('EndRound', (data: RoundResult) => {
       setNbClicks(0);
       // TODO: Reset du multiplierCost et le multiplier
+      setMultiplierCost(multiplierInitialCostRef.current)
+      setMultiplier(1)
 
       // TODO: Si le joueur a gagné, on augmene nbWins
-
-      if(data.nbClicks > 0){
+      let username = sessionStorage.getItem("username");
+      if (data.winners != null && data.winners.indexOf(username!) >= 0) {
+        setNbWins(nbWins => nbWins + 1);
+        // ou nbWins++;
+      }
+      if (data.nbClicks > 0) {
         let phrase = " a gagné avec ";
-        if(data.winners.length > 1)
+        if (data.winners.length > 1)
           phrase = " ont gagnées avec "
         alert(data.winners.join(", ") + phrase + data.nbClicks + " clicks!");
       }
-      else{
+      else {
         alert("Aucun gagnant...");
       }
     });
@@ -77,25 +88,31 @@ export default function Home() {
 
   function Increment() {
     //TODO: Augmenter le nbClicks par la valeur du multiplicateur
-    setNbClicks(nbClicks + 1);
+    setNbClicks(nbClicks + multiplier);
     hubConnection!.invoke('Increment')
   }
 
   function BuyMultiplier() {
     // TODO: Implémenter la méthode qui permet d'acheter un niveau de multiplier (Appel au Hub!)
+    if (nbClicks >= multiplierCost) {
+      hubConnection!.invoke('BuyMultiplier');
+      setNbClicks(nbClicks - multiplierCost);
+      setMultiplier(multiplier * 2);
+      setMultiplierCost(multiplierCost * 2);
+    }
   }
 
   function logout() {
     console.log("L'utilisateur se déconnecte, on arrête le HubConnection");
-    if(hubConnection){
+    if (hubConnection) {
       hubConnection.stop();
       setHubConnection(null);
     }
     setIsConnected(false);
   }
 
-  function RenderContent(){
-    if(!isConnected){
+  function RenderContent() {
+    if (!isConnected) {
       return (
         <div>
           <div >Pas connecté au Hub..</div>
@@ -104,16 +121,20 @@ export default function Home() {
         </div>
       );
     }
-    else{
+    else {
       return (
         <div>
-          <div >Connecté! {/*TODO: Afficher le nb de wins*/}</div>
+          <div >Connecté! Vous avez eu {/*TODO: Afficher le nb de wins*/ nbWins} victoires!</div>
           <br />
           <div>
             <Button className="mr-2" variant="default" onClick={Increment}>Cliquer</Button>
             Clicks dans ce round: <b>{nbClicks}</b>
           </div>
           {/* Permettre d'acheter un multiplier et afficher le multiplier actuel */}
+          <div>
+            <Button disabled={nbClicks < multiplierCost} variant="default" onClick={BuyMultiplier}>Acheter pour {multiplierCost}</Button>
+            Multiplicateur: <b>{multiplier}</b>
+          </div>
         </div>
       );
     }
